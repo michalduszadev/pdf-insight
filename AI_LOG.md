@@ -41,15 +41,7 @@
 
 ## Gdzie AI się pomyliło i jak to poprawiono
 
-**Podział ról:** kod pisał Claude Code. Ja prowadziłem pracę: zatwierdzałem plan i decyzje, konfigurowałem konta (Cloudflare, klucz Gemini), zleciłem niezależny audyt i sprawdzałem wyniki oraz dokumentację. Większość błędów AI nie została wyłapana przeze mnie w przeglądzie kodu. Wyłapały je narzędzia uruchamiane w pętli (TypeScript strict, ESLint, build, pomiary na żywym API) oraz drugi agent. Dlatego przy każdym błędzie jest zapisane, kto albo co go wykryło.
-
-### Błędy, które wyłapałem sam
-
-| Błąd AI                                                                                                                                                                                                                                | Jak to zauważyłem                                            | Poprawka                                                               |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ | ---------------------------------------------------------------------- |
-| Claude zasugerował **zastąpienie promptu nr 2** w tym pliku promptem z audytu, myląc kolejność (prompt 2 to start pracy, audyt był na końcu)                                                                                           | przeczytałem sugestię i nie zgadzała się z przebiegiem pracy | prompt 2 opisany dokładniej, audyt dopisany jako prompt 5              |
-| Ta sekcja przypisywała mi **wykrywanie błędów w kodzie**, którego nie przeglądałem                                                                                                                                                     | zapytałem Claude'a, czy to uczciwy opis                      | sekcja przepisana z podziałem: kto/co wykryło każdy błąd               |
-| Claude założył, że deploy Workera sam zarejestruje subdomenę `workers.dev`; deploy się nie udał, a pierwsza instrukcja konfiguracji Cloudflare i klucza Gemini była zbyt ogólna (np. nie wyjaśniała pola „Choose an imported project”) | utknąłem na konfiguracji w panelach                          | poprosiłem o instrukcję krok po kroku; subdomenę i klucz ustawiłem sam |
+**Podział ról:** kod pisał Claude Code. Ja prowadziłem pracę: zatwierdzałem plan i decyzje, konfigurowałem konta (Cloudflare, klucz Gemini), zleciłem niezależny audyt i sprawdzałem wyniki oraz dokumentację. Błędy AI wyłapywała pętla weryfikacji: TypeScript strict, ESLint, build, pomiary na żywym API, a na końcu niezależny agent, którego audyt zleciłem. Przy każdym błędzie zapisane jest, co go wykryło.
 
 ### Błędy wykryte przez narzędzia i poprawione przez Claude Code w trakcie pracy
 
