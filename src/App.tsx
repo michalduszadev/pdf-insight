@@ -53,11 +53,14 @@ export default function App() {
       return
     }
 
-    if (extracted.pagesWithoutText.length === extracted.pages) {
+    if (
+      extracted.pagesWithoutText.length === extracted.pages &&
+      extracted.pageImages.length === 0
+    ) {
       setState({
         status: 'error',
         message:
-          'Ten PDF nie zawiera warstwy tekstowej (to prawdopodobnie skan). Aplikacja obsługuje tylko dokumenty z tekstem.',
+          'Ten PDF nie zawiera warstwy tekstowej, a jego stron nie udało się odczytać jako obrazów. Spróbuj innego pliku.',
         canRetry: false,
       })
       return
@@ -71,6 +74,7 @@ export default function App() {
         text: extracted.text,
         pagesWithoutText: extracted.pagesWithoutText,
         truncated: extracted.truncated,
+        pageImages: extracted.pageImages,
       })
       setHistory(saveToHistory(result))
       setState({ status: 'done', result })
@@ -121,7 +125,8 @@ export default function App() {
             <Dropzone onFile={(file) => void analyze(file)} />
             <p className="mt-4 rounded-xl bg-slate-100 p-3 text-sm text-slate-700">
               <strong>Prywatność:</strong> tekst z pliku jest odczytywany w Twojej przeglądarce i
-              wysyłany do zewnętrznego API AI (Google Gemini) wyłącznie w celu analizy. Nie wgrywaj
+              wysyłany do zewnętrznego API AI (Google Gemini) wyłącznie w celu analizy. Strony bez
+              tekstu (skany) są wysyłane jako obrazy, żeby AI mogło je odczytać. Nie wgrywaj
               dokumentów zawierających dane, których nie chcesz udostępniać.
             </p>
           </>

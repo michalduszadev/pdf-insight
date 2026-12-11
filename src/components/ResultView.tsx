@@ -45,7 +45,12 @@ function Chips({ items }: { items: string[] }) {
 
 export function ResultView({ result }: { result: Analysis }) {
   const { document: doc } = result
-  const pagesWithoutText = result.meta?.pagesWithoutText ?? []
+  const ocrPages = result.meta?.ocrPages ?? []
+  // Scans that were not read from images (over the OCR page limit) are still a gap in the data.
+  const pagesWithoutText = (result.meta?.pagesWithoutText ?? []).filter(
+    (page) => !ocrPages.includes(page),
+  )
+  const chunks = result.meta?.chunks ?? 1
 
   return (
     <div className="space-y-4">
@@ -70,6 +75,26 @@ export function ResultView({ result }: { result: Analysis }) {
         <p className="mt-1 text-sm break-all text-slate-500">{doc.fileName}</p>
       </header>
 
+      {(ocrPages.length > 0 || chunks > 1) && (
+        <div role="note" className="rounded-2xl border border-sky-200 bg-sky-50 p-4 text-sky-900">
+          {ocrPages.length > 0 && (
+            <p>
+              <strong>OCR:</strong>{' '}
+              {ocrPages.length === 1
+                ? `strona ${ocrPages.join('')} to skan bez warstwy tekstowej, więc jej treść AI odczytało z obrazu strony.`
+                : `strony ${ocrPages.join(', ')} to skany bez warstwy tekstowej, więc ich treść AI odczytało z obrazów stron.`}{' '}
+              Dane z tych stron warto zweryfikować z oryginałem.
+            </p>
+          )}
+          {chunks > 1 && (
+            <p>
+              <strong>Długi dokument:</strong> przeanalizowano go w {chunks} częściach, a wyniki
+              połączono w jedną analizę.
+            </p>
+          )}
+        </div>
+      )}
+
       {(pagesWithoutText.length > 0 || result.meta?.truncated) && (
         <div
           role="note"
@@ -79,8 +104,8 @@ export function ResultView({ result }: { result: Analysis }) {
             <p>
               <strong>Uwaga:</strong>{' '}
               {pagesWithoutText.length === 1
-                ? `strona ${pagesWithoutText.join('')} nie ma warstwy tekstowej (prawdopodobnie skan), więc jej treść nie została przeanalizowana.`
-                : `strony ${pagesWithoutText.join(', ')} nie mają warstwy tekstowej (prawdopodobnie skany), więc ich treść nie została przeanalizowana.`}
+                ? `strona ${pagesWithoutText.join('')} nie ma warstwy tekstowej (prawdopodobnie skan) i przekracza limit stron odczytywanych z obrazu, więc jej treść nie została przeanalizowana.`
+                : `strony ${pagesWithoutText.join(', ')} nie mają warstwy tekstowej (prawdopodobnie skany) i przekraczają limit stron odczytywanych z obrazu, więc ich treść nie została przeanalizowana.`}
             </p>
           )}
           {result.meta?.truncated && (
