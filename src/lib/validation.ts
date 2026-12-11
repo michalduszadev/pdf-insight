@@ -11,8 +11,11 @@ export function validatePdfFile(file: File): FileValidationError | null {
   return null
 }
 
-/** Checks the "%PDF-" magic bytes so a renamed file is rejected before parsing. */
+/**
+ * Checks the "%PDF-" magic bytes so a renamed file is rejected before parsing.
+ * The PDF spec tolerates some bytes before the header, so the first 1 KB is searched.
+ */
 export async function hasPdfSignature(file: File): Promise<boolean> {
-  const header = new Uint8Array(await file.slice(0, 5).arrayBuffer())
-  return String.fromCharCode(...header) === '%PDF-'
+  const header = new Uint8Array(await file.slice(0, 1024).arrayBuffer())
+  return String.fromCharCode(...header).includes('%PDF-')
 }

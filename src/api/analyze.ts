@@ -1,10 +1,4 @@
-import {
-  analysisSchema,
-  apiErrorSchema,
-  formatIssues,
-  type Analysis,
-  type AnalyzeRequest,
-} from '../lib/schema'
+import { analysisSchema, apiErrorSchema, type Analysis, type AnalyzeRequest } from '../lib/schema'
 
 const API_URL = (import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '')
 const REQUEST_TIMEOUT_MS = 60_000
@@ -55,7 +49,7 @@ export async function analyzeDocument(request: AnalyzeRequest): Promise<Analysis
   const parsed = analysisSchema.safeParse(body)
   if (!parsed.success) {
     throw new AnalyzeError(
-      `Odpowiedź serwera jest niezgodna ze schematem (${formatIssues(parsed.error)}).`,
+      'Odpowiedź serwera jest niezgodna z oczekiwanym formatem danych. Spróbuj ponownie.',
       true,
     )
   }

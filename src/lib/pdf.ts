@@ -7,8 +7,8 @@ GlobalWorkerOptions.workerSrc = workerUrl
 
 /** Upper bound of text sent to the API (must stay below the Worker's MAX_TEXT_CHARS). */
 export const MAX_TEXT_CHARS = 240_000
-/** A page with fewer characters than this is treated as having no text layer (e.g. a scan). */
-const MIN_PAGE_CHARS = 20
+/** A page with no extracted characters at all has no text layer (e.g. a scan). */
+const MIN_PAGE_CHARS = 1
 
 export interface ExtractedPdf {
   pages: number

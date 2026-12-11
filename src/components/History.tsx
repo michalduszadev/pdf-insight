@@ -31,7 +31,7 @@ export function History({ entries, onSelect, onClear }: HistoryProps) {
               onClick={() => onSelect(entry)}
               className="flex w-full flex-col items-start gap-1 rounded-xl border border-slate-200 bg-white px-4 py-3 text-left hover:border-indigo-400 focus:outline-none focus-visible:ring-4 focus-visible:ring-indigo-300 sm:flex-row sm:items-center sm:justify-between"
             >
-              <span className="font-medium break-all text-slate-900">
+              <span className="font-medium break-words text-slate-900">
                 {entry.result.document.title ?? entry.result.document.fileName}
               </span>
               <span className="text-sm whitespace-nowrap text-slate-500">
