@@ -207,6 +207,12 @@ async function generate(env: Env, messages: GeminiMessage[], deadline: number): 
   throw timeoutError()
 }
 
+/** Number of the last "--- Strona N ---" marker in the text (the page where it was cut). */
+function lastPageMarker(text: string): number | undefined {
+  const last = [...text.matchAll(/--- Strona (\d+) ---/g)].at(-1)
+  return last ? Number(last[1]) : undefined
+}
+
 function toAnalysis(rawText: string, input: AnalyzeRequest, chunks: number) {
   let modelOutput: unknown
   try {
@@ -226,6 +232,7 @@ function toAnalysis(rawText: string, input: AnalyzeRequest, chunks: number) {
       truncated: input.truncated,
       ocrPages: input.pageImages.map((image) => image.page),
       chunks,
+      analyzedUpToPage: input.truncated ? lastPageMarker(input.text) : undefined,
     },
   }
   const parsed = analysisSchema.safeParse(candidate)

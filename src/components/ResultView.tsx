@@ -51,6 +51,8 @@ export function ResultView({ result }: { result: Analysis }) {
     (page) => !ocrPages.includes(page),
   )
   const chunks = result.meta?.chunks ?? 1
+  const truncated = result.meta?.truncated ?? false
+  const upToPage = result.meta?.analyzedUpToPage
 
   return (
     <div className="space-y-4">
@@ -75,7 +77,7 @@ export function ResultView({ result }: { result: Analysis }) {
         <p className="mt-1 text-sm break-all text-slate-500">{doc.fileName}</p>
       </header>
 
-      {(ocrPages.length > 0 || chunks > 1) && (
+      {(ocrPages.length > 0 || (chunks > 1 && !truncated)) && (
         <div role="note" className="rounded-2xl border border-sky-200 bg-sky-50 p-4 text-sky-900">
           {ocrPages.length > 0 && (
             <p>
@@ -86,7 +88,7 @@ export function ResultView({ result }: { result: Analysis }) {
               Dane z tych stron warto zweryfikować z oryginałem.
             </p>
           )}
-          {chunks > 1 && (
+          {chunks > 1 && !truncated && (
             <p>
               <strong>Długi dokument:</strong> przeanalizowano go w {chunks} częściach, a wyniki
               połączono w jedną analizę.
@@ -95,7 +97,7 @@ export function ResultView({ result }: { result: Analysis }) {
         </div>
       )}
 
-      {(pagesWithoutText.length > 0 || result.meta?.truncated) && (
+      {(pagesWithoutText.length > 0 || truncated) && (
         <div
           role="note"
           className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-amber-900"
@@ -108,10 +110,13 @@ export function ResultView({ result }: { result: Analysis }) {
                 : `strony ${pagesWithoutText.join(', ')} nie mają warstwy tekstowej (prawdopodobnie skany) i przekraczają limit stron odczytywanych z obrazu, więc ich treść nie została przeanalizowana.`}
             </p>
           )}
-          {result.meta?.truncated && (
+          {truncated && (
             <p>
-              <strong>Uwaga:</strong> dokument jest bardzo długi, przeanalizowano jego początkową
-              część.
+              <strong>Uwaga:</strong> dokument jest bardzo długi, więc przeanalizowano tylko jego
+              początek
+              {upToPage ? ` (strony 1–${upToPage} z ${doc.pages})` : ''}
+              {chunks > 1 ? `, podzielony na ${chunks} części` : ''}. Dalsza część nie została
+              uwzględniona.
             </p>
           )}
         </div>

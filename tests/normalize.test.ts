@@ -67,3 +67,20 @@ describe('limitSentences', () => {
     expect(limitSentences('Jedno. Dwa. Trzy.')).toBe('Jedno. Dwa. Trzy.')
   })
 })
+
+describe('dates order', () => {
+  it('sorts dates chronologically after keeping the most important ones', () => {
+    const output = normalizeModelOutput({
+      dates: [
+        { date: '2026-10-12', context: 'go-live' },
+        { date: '2026-03-12', context: 'zawarcie' },
+        { date: '2028-03-31', context: 'koniec' },
+      ],
+    }) as { dates: { date: string }[] }
+    expect(output.dates.map((entry) => entry.date)).toEqual([
+      '2026-03-12',
+      '2026-10-12',
+      '2028-03-31',
+    ])
+  })
+})

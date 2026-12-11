@@ -95,7 +95,10 @@ export function normalizeModelOutput(raw: unknown): unknown {
     output.dates = output.dates
       .filter(isObject)
       .filter((entry) => isValidIsoDate(entry.date))
+      // The model ranks dates by importance, so the limit keeps the important ones;
+      // they are then shown in chronological order, which is easier to read.
       .slice(0, LIMITS.dates)
+      .sort((a, b) => String(a.date).localeCompare(String(b.date)))
   }
 
   return output
