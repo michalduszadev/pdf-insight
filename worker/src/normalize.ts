@@ -6,7 +6,7 @@
  * Anything that cannot be fixed safely (e.g. summary length, missing fields) is left for Zod.
  */
 
-export const LIMITS = { keyPoints: 7, amounts: 15, dates: 15, keywords: 10 } as const
+export const LIMITS = { keyPoints: 7, amounts: 25, dates: 25, keywords: 10 } as const
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
 const CURRENCY_ALIASES: Record<string, string> = { ZŁ: 'PLN', ZL: 'PLN', '€': 'EUR', $: 'USD' }

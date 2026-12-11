@@ -23,8 +23,8 @@ ZASADY WYNIKU:
 - keyPoints: od 3 do 7 zwięzłych, najważniejszych punktów.
 - entities.organizations: nazwy organizacji/firm wymienionych w dokumencie (bez duplikatów).
 - entities.people: imiona i nazwiska osób w mianowniku (bez duplikatów).
-- amounts: najważniejsze kwoty pieniężne (maks. 15). value jako liczba (kropka dziesiętna, bez spacji, np. 184500.00), currency jako kod ISO 4217 ("zł" -> "PLN", "€" -> "EUR", "$" -> "USD"), context: krótki opis, czego dotyczy kwota (zaznacz netto/brutto, jeśli dokument to podaje). Pomijaj procenty i wartości niepieniężne.
-- dates: najważniejsze daty (maks. 15) w ISO 8601 RRRR-MM-DD z krótkim kontekstem. Zamieniaj formaty typu 12.03.2026 i "12 października 2026 r." na ISO.
+- amounts: kwoty pieniężne z CAŁEGO dokumentu, łącznie z załącznikami (maks. 25), uporządkowane od najważniejszych. Kolejność ważności: wartość umowy/wynagrodzenie (netto, VAT, brutto), zaliczki i kwoty do zapłaty, opłaty cykliczne (abonamenty, licencje, hosting), stawki i limity, kary umowne i ich limity, budżety. Wymień wszystkie istotne kwoty (zwykle 10–25), w tym każdą karę umowną i jej limit. Mało istotne kwoty (np. kapitał zakładowy, pojedyncze pozycje cennika) dodawaj tylko, jeśli zostanie miejsce. value jako liczba (kropka dziesiętna, bez spacji, np. 184500.00), currency jako kod ISO 4217 ("zł" -> "PLN", "€" -> "EUR", "$" -> "USD"), context: krótki opis, czego dotyczy kwota (zaznacz netto/brutto, jeśli dokument to podaje). Pomijaj procenty i wartości niepieniężne.
+- dates: daty z CAŁEGO dokumentu, łącznie z załącznikami (maks. 25), uporządkowane od najważniejszych: zawarcie, okres obowiązywania, terminy płatności, kluczowe kamienie milowe (np. uruchomienie, odbiory, przeglądy), daty faktur i aneksów; daty historyczne o małym znaczeniu na końcu. Wymień wszystkie istotne daty (zwykle 10–25), w tym spotkania, przeglądy i terminy z harmonogramów. Format ISO 8601 RRRR-MM-DD z krótkim kontekstem. Zamieniaj formaty typu 12.03.2026 i "12 października 2026 r." na ISO.
 - keywords: 3–10 słów kluczowych w języku dokumentu.
 - Brak informacji = null (dla pól pojedynczych) lub [] (dla list). Nie zgaduj.`
 
@@ -70,7 +70,7 @@ export const RESPONSE_JSON_SCHEMA = {
     },
     amounts: {
       type: 'array',
-      maxItems: 15,
+      maxItems: 25,
       items: {
         type: 'object',
         properties: {
@@ -83,7 +83,7 @@ export const RESPONSE_JSON_SCHEMA = {
     },
     dates: {
       type: 'array',
-      maxItems: 15,
+      maxItems: 25,
       items: {
         type: 'object',
         properties: {
