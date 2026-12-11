@@ -5,8 +5,8 @@ main = "src/index.ts"
 compatibility_date = "2026-12-01"
 
 [vars]
-GEMINI_MODEL = "gemini-3.8-flash"
-GEMINI_FALLBACK_MODEL = "gemini-2.5-flash"
+GEMINI_MODEL = "gemini-3.5-flash-lite"
+GEMINI_FALLBACK_MODEL = "gemini-3.8-flash"
 ALLOWED_ORIGINS = "https://michalduszadev.github.io"
 
 # 10 analyses per minute per IP address.
