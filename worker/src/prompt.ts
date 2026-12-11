@@ -70,6 +70,7 @@ export const RESPONSE_JSON_SCHEMA = {
     },
     amounts: {
       type: 'array',
+      maxItems: 15,
       items: {
         type: 'object',
         properties: {
@@ -82,6 +83,7 @@ export const RESPONSE_JSON_SCHEMA = {
     },
     dates: {
       type: 'array',
+      maxItems: 15,
       items: {
         type: 'object',
         properties: {
@@ -91,7 +93,7 @@ export const RESPONSE_JSON_SCHEMA = {
         required: ['date', 'context'],
       },
     },
-    keywords: stringArray,
+    keywords: { ...stringArray, maxItems: 10 },
   },
   required: ['document', 'summary', 'keyPoints', 'entities', 'amounts', 'dates', 'keywords'],
 } as const

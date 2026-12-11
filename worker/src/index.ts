@@ -11,6 +11,7 @@ import {
   RESPONSE_JSON_SCHEMA,
   SYSTEM_INSTRUCTION,
 } from './prompt'
+import { normalizeModelOutput } from './normalize'
 
 interface RateLimiter {
   limit(options: { key: string }): Promise<{ success: boolean }>
@@ -32,11 +33,13 @@ const GEMINI_TIMEOUT_MS = 25_000
 class HttpError extends Error {
   readonly status: number
   readonly code: string
+  readonly details?: string
 
-  constructor(status: number, code: string, message: string) {
+  constructor(status: number, code: string, message: string, details?: string) {
     super(message)
     this.status = status
     this.code = code
+    this.details = details
   }
 }
 
@@ -105,6 +108,8 @@ async function callGemini(env: Env, model: string, messages: GeminiMessage[]): P
       contents: messages,
       generationConfig: {
         temperature: 0.1,
+        // Extraction does not need deep reasoning; "low" keeps latency low (DoD: result in < 30 s).
+        thinkingConfig: { thinkingLevel: 'low' },
         responseMimeType: 'application/json',
         responseJsonSchema: RESPONSE_JSON_SCHEMA,
       },
@@ -117,6 +122,7 @@ async function callGemini(env: Env, model: string, messages: GeminiMessage[]): P
       response.status === 429
         ? 'Limit zapytań do AI został chwilowo wyczerpany. Spróbuj ponownie za minutę.'
         : 'Usługa AI jest chwilowo niedostępna. Spróbuj ponownie.',
+      `${model}: HTTP ${response.status}`,
     )
   }
   const data = (await response.json()) as {
@@ -129,6 +135,22 @@ async function callGemini(env: Env, model: string, messages: GeminiMessage[]): P
   return text
 }
 
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+const isTransient = (error: unknown) =>
+  error instanceof HttpError && error.code === 'AI_UNAVAILABLE'
+
+/** Calls one model; if it answers instantly with "overloaded" (5xx), waits briefly and retries once. */
+async function callWithTransientRetry(env: Env, model: string, messages: GeminiMessage[]) {
+  try {
+    return await callGemini(env, model, messages)
+  } catch (error) {
+    if (!isTransient(error)) throw error
+    await sleep(800)
+    return callGemini(env, model, messages)
+  }
+}
+
 /** Tries the primary model, then the fallback model if the primary is unavailable. */
 async function generate(env: Env, messages: GeminiMessage[]): Promise<string> {
   const models = [env.GEMINI_MODEL, env.GEMINI_FALLBACK_MODEL].filter((model): model is string =>
@@ -137,7 +159,7 @@ async function generate(env: Env, messages: GeminiMessage[]): Promise<string> {
   let lastError: unknown
   for (const model of models) {
     try {
-      return await callGemini(env, model, messages)
+      return await callWithTransientRetry(env, model, messages)
     } catch (error) {
       lastError = error
     }
@@ -153,7 +175,9 @@ function toAnalysis(rawText: string, input: AnalyzeRequest) {
   } catch {
     return { success: false as const, issues: 'odpowiedź nie jest poprawnym JSON' }
   }
-  const output = (modelOutput ?? {}) as { document?: Record<string, unknown> }
+  const output = (normalizeModelOutput(modelOutput) ?? {}) as {
+    document?: Record<string, unknown>
+  }
   // fileName and pages are known facts: never let the model decide them.
   const candidate = {
     ...output,
@@ -188,6 +212,7 @@ async function analyzeWithRetry(env: Env, input: AnalyzeRequest): Promise<Analys
     502,
     'AI_INVALID_OUTPUT',
     'AI zwróciło dane niezgodne ze schematem. Spróbuj ponownie.',
+    secondResult.issues,
   )
 }
 
@@ -234,7 +259,11 @@ export default {
       return json(result, 200, cors)
     } catch (error) {
       if (error instanceof HttpError) {
-        return json({ error: { code: error.code, message: error.message } }, error.status, cors)
+        return json(
+          { error: { code: error.code, message: error.message, details: error.details } },
+          error.status,
+          cors,
+        )
       }
       return json(
         { error: { code: 'INTERNAL', message: 'Wystąpił nieoczekiwany błąd serwera.' } },

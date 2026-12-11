@@ -90,7 +90,7 @@ export type AnalyzeRequest = z.infer<typeof analyzeRequestSchema>
 
 /** Error body returned by the Worker. */
 export const apiErrorSchema = z.object({
-  error: z.object({ code: z.string(), message: z.string() }),
+  error: z.object({ code: z.string(), message: z.string(), details: z.string().optional() }),
 })
 
 /** Human-readable list of validation problems (used in the retry prompt and in the UI). */
