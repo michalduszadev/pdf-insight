@@ -28,7 +28,12 @@ export interface Env {
 
 const MAX_BODY_BYTES = 800_000
 export const MAX_TEXT_CHARS = 250_000
-const GEMINI_TIMEOUT_MS = 25_000
+/** Max time for one Gemini call. */
+const GEMINI_TIMEOUT_MS = 20_000
+/** Whole request budget (retries + fallback), kept below the browser's 60 s timeout. */
+const TOTAL_BUDGET_MS = 45_000
+/** Do not start a new call with less time than this left. */
+const MIN_CALL_MS = 4_000
 
 class HttpError extends Error {
   readonly status: number
@@ -97,12 +102,27 @@ async function readRequest(request: Request): Promise<AnalyzeRequest> {
   return parsed.data
 }
 
-async function callGemini(env: Env, model: string, messages: GeminiMessage[]): Promise<string> {
+const timeoutError = () =>
+  new HttpError(504, 'AI_TIMEOUT', 'AI nie odpowiedziało na czas. Spróbuj ponownie.')
+
+/** Time left until the request deadline, capped at one call's timeout. */
+function callTimeout(deadline: number): number {
+  const remaining = deadline - Date.now()
+  if (remaining < MIN_CALL_MS) throw timeoutError()
+  return Math.min(GEMINI_TIMEOUT_MS, remaining)
+}
+
+async function callGemini(
+  env: Env,
+  model: string,
+  messages: GeminiMessage[],
+  deadline: number,
+): Promise<string> {
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`
   const response = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY },
-    signal: AbortSignal.timeout(GEMINI_TIMEOUT_MS),
+    signal: AbortSignal.timeout(callTimeout(deadline)),
     body: JSON.stringify({
       systemInstruction: { parts: [{ text: SYSTEM_INSTRUCTION }] },
       contents: messages,
@@ -141,31 +161,36 @@ const isTransient = (error: unknown) =>
   error instanceof HttpError && error.code === 'AI_UNAVAILABLE'
 
 /** Calls one model; if it answers instantly with "overloaded" (5xx), waits briefly and retries once. */
-async function callWithTransientRetry(env: Env, model: string, messages: GeminiMessage[]) {
+async function callWithTransientRetry(
+  env: Env,
+  model: string,
+  messages: GeminiMessage[],
+  deadline: number,
+) {
   try {
-    return await callGemini(env, model, messages)
+    return await callGemini(env, model, messages, deadline)
   } catch (error) {
     if (!isTransient(error)) throw error
     await sleep(800)
-    return callGemini(env, model, messages)
+    return callGemini(env, model, messages, deadline)
   }
 }
 
 /** Tries the primary model, then the fallback model if the primary is unavailable. */
-async function generate(env: Env, messages: GeminiMessage[]): Promise<string> {
+async function generate(env: Env, messages: GeminiMessage[], deadline: number): Promise<string> {
   const models = [env.GEMINI_MODEL, env.GEMINI_FALLBACK_MODEL].filter((model): model is string =>
     Boolean(model),
   )
   let lastError: unknown
   for (const model of models) {
     try {
-      return await callWithTransientRetry(env, model, messages)
+      return await callWithTransientRetry(env, model, messages, deadline)
     } catch (error) {
       lastError = error
     }
   }
   if (lastError instanceof HttpError) throw lastError
-  throw new HttpError(504, 'AI_TIMEOUT', 'AI nie odpowiedziało na czas. Spróbuj ponownie.')
+  throw timeoutError()
 }
 
 function toAnalysis(rawText: string, input: AnalyzeRequest) {
@@ -190,6 +215,7 @@ function toAnalysis(rawText: string, input: AnalyzeRequest) {
 }
 
 async function analyzeWithRetry(env: Env, input: AnalyzeRequest): Promise<Analysis> {
+  const deadline = Date.now() + TOTAL_BUDGET_MS
   const documentId = crypto.randomUUID()
   const messages: GeminiMessage[] = [
     {
@@ -197,14 +223,14 @@ async function analyzeWithRetry(env: Env, input: AnalyzeRequest): Promise<Analys
       parts: [{ text: buildUserPrompt(input.text, documentId, input.pagesWithoutText) }],
     },
   ]
-  const first = await generate(env, messages)
+  const first = await generate(env, messages, deadline)
   const firstResult = toAnalysis(first, input)
   if (firstResult.success) return firstResult.data
 
   // Exactly one retry, with the validation errors fed back to the model.
   messages.push({ role: 'model', parts: [{ text: first }] })
   messages.push({ role: 'user', parts: [{ text: buildRetryPrompt(firstResult.issues) }] })
-  const second = await generate(env, messages)
+  const second = await generate(env, messages, deadline)
   const secondResult = toAnalysis(second, input)
   if (secondResult.success) return secondResult.data
 
