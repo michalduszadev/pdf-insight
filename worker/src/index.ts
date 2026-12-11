@@ -6,12 +6,14 @@ import {
   type AnalyzeRequest,
 } from '../../src/lib/schema'
 import {
+  buildMergePrompt,
   buildRetryPrompt,
   buildUserPrompt,
   RESPONSE_JSON_SCHEMA,
   SYSTEM_INSTRUCTION,
 } from './prompt'
 import { normalizeModelOutput } from './normalize'
+import { splitIntoChunks } from './chunk'
 
 interface RateLimiter {
   limit(options: { key: string }): Promise<{ success: boolean }>
@@ -26,8 +28,9 @@ export interface Env {
   RATE_LIMITER?: RateLimiter
 }
 
-const MAX_BODY_BYTES = 800_000
-export const MAX_TEXT_CHARS = 250_000
+/** Text (max ~0.7 MB) plus up to 5 scanned page images (F-10). */
+const MAX_BODY_BYTES = 8_000_000
+export const MAX_TEXT_CHARS = 370_000
 /** Max time for one Gemini call. */
 const GEMINI_TIMEOUT_MS = 20_000
 /** Whole request budget (retries + fallback), kept below the browser's 60 s timeout. */
@@ -48,7 +51,8 @@ class HttpError extends Error {
   }
 }
 
-type GeminiMessage = { role: 'user' | 'model'; parts: { text: string }[] }
+type GeminiPart = { text: string } | { inlineData: { mimeType: string; data: string } }
+type GeminiMessage = { role: 'user' | 'model'; parts: GeminiPart[] }
 
 function corsHeaders(origin: string | null, env: Env): Record<string, string> {
   const allowed = env.ALLOWED_ORIGINS.split(',').map((value) => value.trim())
@@ -193,7 +197,7 @@ async function generate(env: Env, messages: GeminiMessage[], deadline: number): 
   throw timeoutError()
 }
 
-function toAnalysis(rawText: string, input: AnalyzeRequest) {
+function toAnalysis(rawText: string, input: AnalyzeRequest, chunks: number) {
   let modelOutput: unknown
   try {
     modelOutput = JSON.parse(rawText)
@@ -207,31 +211,35 @@ function toAnalysis(rawText: string, input: AnalyzeRequest) {
   const candidate = {
     ...output,
     document: { ...output.document, fileName: input.fileName, pages: input.pages },
-    meta: { pagesWithoutText: input.pagesWithoutText, truncated: input.truncated },
+    meta: {
+      pagesWithoutText: input.pagesWithoutText,
+      truncated: input.truncated,
+      ocrPages: input.pageImages.map((image) => image.page),
+      chunks,
+    },
   }
   const parsed = analysisSchema.safeParse(candidate)
   if (parsed.success) return { success: true as const, data: parsed.data }
   return { success: false as const, issues: formatIssues(parsed.error) }
 }
 
-async function analyzeWithRetry(env: Env, input: AnalyzeRequest): Promise<Analysis> {
-  const deadline = Date.now() + TOTAL_BUDGET_MS
-  const documentId = crypto.randomUUID()
-  const messages: GeminiMessage[] = [
-    {
-      role: 'user',
-      parts: [{ text: buildUserPrompt(input.text, documentId, input.pagesWithoutText) }],
-    },
-  ]
+/** One analysis with exactly one retry, in which the Zod issues are fed back to the model. */
+async function analyzeWithRetry(
+  env: Env,
+  input: AnalyzeRequest,
+  parts: GeminiPart[],
+  deadline: number,
+  chunks: number,
+): Promise<Analysis> {
+  const messages: GeminiMessage[] = [{ role: 'user', parts }]
   const first = await generate(env, messages, deadline)
-  const firstResult = toAnalysis(first, input)
+  const firstResult = toAnalysis(first, input, chunks)
   if (firstResult.success) return firstResult.data
 
-  // Exactly one retry, with the validation errors fed back to the model.
   messages.push({ role: 'model', parts: [{ text: first }] })
   messages.push({ role: 'user', parts: [{ text: buildRetryPrompt(firstResult.issues) }] })
   const second = await generate(env, messages, deadline)
-  const secondResult = toAnalysis(second, input)
+  const secondResult = toAnalysis(second, input, chunks)
   if (secondResult.success) return secondResult.data
 
   throw new HttpError(
@@ -240,6 +248,52 @@ async function analyzeWithRetry(env: Env, input: AnalyzeRequest): Promise<Analys
     'AI zwróciło dane niezgodne ze schematem. Spróbuj ponownie.',
     secondResult.issues,
   )
+}
+
+/** F-10: scanned pages go to the multimodal model as images, each labelled with its page number. */
+function imageParts(input: AnalyzeRequest): GeminiPart[] {
+  return input.pageImages.flatMap((image): GeminiPart[] => [
+    { text: `Obraz strony ${image.page} (skan):` },
+    { inlineData: { mimeType: image.mimeType, data: image.data } },
+  ])
+}
+
+async function analyzeDocument(env: Env, input: AnalyzeRequest): Promise<Analysis> {
+  const deadline = Date.now() + TOTAL_BUDGET_MS
+  const documentId = crypto.randomUUID()
+  const ocrPages = input.pageImages.map((image) => image.page)
+  const chunks = splitIntoChunks(input.text)
+
+  if (chunks.length === 1) {
+    const prompt = buildUserPrompt({
+      text: input.text,
+      documentId,
+      pagesWithoutText: input.pagesWithoutText,
+      ocrPages,
+    })
+    return analyzeWithRetry(env, input, [{ text: prompt }, ...imageParts(input)], deadline, 1)
+  }
+
+  // F-08 map step: fragments are analysed in parallel; scan images go with the first fragment.
+  const partials = await Promise.all(
+    chunks.map((chunk, index) => {
+      const first = index === 0
+      const prompt = buildUserPrompt({
+        text: chunk,
+        documentId,
+        pagesWithoutText: first ? input.pagesWithoutText : [],
+        ocrPages: first ? ocrPages : [],
+        fragment: { index: index + 1, total: chunks.length },
+      })
+      const parts: GeminiPart[] = [{ text: prompt }, ...(first ? imageParts(input) : [])]
+      return analyzeWithRetry(env, input, parts, deadline, chunks.length)
+    }),
+  )
+
+  // F-08 reduce step: one more call merges the fragment results into one analysis.
+  const merged = JSON.stringify(partials.map((partial) => ({ ...partial, meta: undefined })))
+  const mergePrompt = buildMergePrompt(merged, documentId, chunks.length)
+  return analyzeWithRetry(env, input, [{ text: mergePrompt }], deadline, chunks.length)
 }
 
 export default {
@@ -281,7 +335,7 @@ export default {
         }
       }
       const input = await readRequest(request)
-      const result = await analyzeWithRetry(env, input)
+      const result = await analyzeDocument(env, input)
       return json(result, 200, cors)
     } catch (error) {
       if (error instanceof HttpError) {

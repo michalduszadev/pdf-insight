@@ -71,6 +71,10 @@ export const analysisSchema = z.object({
     .object({
       pagesWithoutText: z.array(z.number().int().positive()),
       truncated: z.boolean(),
+      // F-10: scanned pages that were read from images by the multimodal model (OCR).
+      ocrPages: z.array(z.number().int().positive()).optional(),
+      // F-08: number of fragments a long document was split into (1 = no split).
+      chunks: z.number().int().positive().optional(),
     })
     .optional(),
 })
@@ -84,6 +88,17 @@ export const analyzeRequestSchema = z.object({
   text: z.string().min(1),
   pagesWithoutText: z.array(z.number().int().positive()).max(2000),
   truncated: z.boolean(),
+  // F-10: JPEG images (base64) of scanned pages, read by the model instead of OCR libraries.
+  pageImages: z
+    .array(
+      z.object({
+        page: z.number().int().positive(),
+        mimeType: z.literal('image/jpeg'),
+        data: z.string().min(1).max(1_400_000),
+      }),
+    )
+    .max(5)
+    .default([]),
 })
 
 export type AnalyzeRequest = z.infer<typeof analyzeRequestSchema>
