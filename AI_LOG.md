@@ -62,6 +62,16 @@
 
 Po audycie poprosiłem o dodanie opcjonalnych funkcji F-08 (długie dokumenty) i F-10 (OCR), z możliwością powrotu do stabilnej wersji, gdyby coś nie działało. Claude Code przed zmianami oznaczył stabilną wersję tagiem `v1.0-stable` i zapisał ID działającej wersji Workera (`wrangler rollback`). Decyzje: OCR przez model multimodalny (obrazy stron z `pdf.js`) zamiast `tesseract.js`, długie dokumenty metodą map-reduce. Weryfikacja na żywym API i demo: aneks ze skanu (13 100 PLN, 135 użytkowników) trafia do wyniku w ok. 5 s, a 60-stronicowy dokument jest analizowany w 2 częściach w ok. 12 s. Pierwszy przebieg OCR skończył się timeoutem Gemini (25 s), kolejne trwały ok. 5 s; opisane w README jako ograniczenie.
 
+Nowe funkcje przetestował drugi niezależny agent: OCR w przeglądarce, 7 stron-skanów z wstrzykniętym poleceniem, dokumenty 130 i 420 stron, widok 360 px, limity API. Wszystkie scenariusze przeszły, ale agent znalazł problemy z niezawodnością, które Claude Code poprawił:
+
+| Znalezisko agenta                                                                                               | Poprawka                                                                                                           |
+| --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| Wszystkie fragmenty długiego dokumentu szły do Gemini naraz, a błąd jednego (przeciążenie) kończył całą analizę | maks. 3 fragmenty jednocześnie                                                                                     |
+| Faza fragmentów mogła zużyć cały budżet czasu, a wtedy łączenie wyników kończyło się timeoutem                  | 12 s budżetu zarezerwowane na łączenie                                                                             |
+| Niepoprawny obraz strony dawał mylące „AI chwilowo niedostępne” i 4 zbędne ponowienia                           | walidacja obrazów (base64, tylko strony bez tekstu), błąd 400 ze szczegółami, błędy 4xx od Gemini nie są ponawiane |
+
+Przy testach poprawek wyszedł też sporadyczny błąd: po dodaniu treści ze skanu model czasem pisał 6 zdań podsumowania. Normalizacja przycina teraz podsumowanie do 5 zdań tym samym licznikiem, którego używa walidacja. Po poprawkach 4 kolejne przebiegi (OCR, 2 i 6 fragmentów) zakończyły się sukcesem w 6–20 s.
+
 ## Niezależny audyt drugim agentem AI
 
 Po zakończeniu prac zleciłem niezależnemu agentowi (osobna instancja Claude, bez dostępu do wniosków głównej sesji) audyt aplikacji względem całego briefu: testy na żywym demo (Playwright, viewport 360 px, klawiatura, błędne pliki, plik > 10 MB, blokada sieci i ponowienie), testy API (`curl`: CORS, limity, rate limit) oraz skan sekretów. Wyniki agenta Claude Code porównał z audytem z głównej sesji, a ja przejrzałem zestawienie. Wszystkie MUST były spełnione, ale agent znalazł problemy, których główna sesja nie wyłapała (poprawki wprowadził Claude Code):
