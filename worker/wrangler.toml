@@ -1,0 +1,19 @@
+# Cloudflare Worker: API proxy between the GitHub Pages app and the Gemini API.
+# The API key is NOT here: set it with `npx wrangler secret put GEMINI_API_KEY`.
+name = "pdf-insight-api"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+
+[vars]
+GEMINI_MODEL = "gemini-3.8-flash"
+GEMINI_FALLBACK_MODEL = "gemini-2.5-flash"
+ALLOWED_ORIGINS = "https://michalduszadev.github.io"
+
+# 10 analyses per minute per IP address.
+[[ratelimits]]
+name = "RATE_LIMITER"
+namespace_id = "1001"
+simple = { limit = 10, period = 60 }
+
+[observability]
+enabled = true

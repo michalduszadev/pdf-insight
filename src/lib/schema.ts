@@ -83,6 +83,7 @@ export const analyzeRequestSchema = z.object({
   pages: z.number().int().positive().max(2000),
   text: z.string().min(1),
   pagesWithoutText: z.array(z.number().int().positive()).max(2000),
+  truncated: z.boolean(),
 })
 
 export type AnalyzeRequest = z.infer<typeof analyzeRequestSchema>

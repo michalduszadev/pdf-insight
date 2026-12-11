@@ -1,0 +1,246 @@
+import {
+  analysisSchema,
+  analyzeRequestSchema,
+  formatIssues,
+  type Analysis,
+  type AnalyzeRequest,
+} from '../../src/lib/schema'
+import {
+  buildRetryPrompt,
+  buildUserPrompt,
+  RESPONSE_JSON_SCHEMA,
+  SYSTEM_INSTRUCTION,
+} from './prompt'
+
+interface RateLimiter {
+  limit(options: { key: string }): Promise<{ success: boolean }>
+}
+
+export interface Env {
+  GEMINI_API_KEY: string
+  GEMINI_MODEL: string
+  GEMINI_FALLBACK_MODEL?: string
+  /** Comma-separated list of allowed origins, e.g. "https://user.github.io". */
+  ALLOWED_ORIGINS: string
+  RATE_LIMITER?: RateLimiter
+}
+
+const MAX_BODY_BYTES = 800_000
+export const MAX_TEXT_CHARS = 250_000
+const GEMINI_TIMEOUT_MS = 25_000
+
+class HttpError extends Error {
+  readonly status: number
+  readonly code: string
+
+  constructor(status: number, code: string, message: string) {
+    super(message)
+    this.status = status
+    this.code = code
+  }
+}
+
+type GeminiMessage = { role: 'user' | 'model'; parts: { text: string }[] }
+
+function corsHeaders(origin: string | null, env: Env): Record<string, string> {
+  const allowed = env.ALLOWED_ORIGINS.split(',').map((value) => value.trim())
+  if (!origin || !allowed.includes(origin)) return { Vary: 'Origin' }
+  return {
+    'Access-Control-Allow-Origin': origin,
+    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type',
+    'Access-Control-Max-Age': '86400',
+    Vary: 'Origin',
+  }
+}
+
+function json(body: unknown, status: number, headers: Record<string, string>): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+      ...headers,
+    },
+  })
+}
+
+async function readRequest(request: Request): Promise<AnalyzeRequest> {
+  const declaredLength = Number(request.headers.get('Content-Length') ?? '0')
+  if (declaredLength > MAX_BODY_BYTES) {
+    throw new HttpError(413, 'PAYLOAD_TOO_LARGE', 'Dokument jest zbyt duży do analizy.')
+  }
+  const raw = await request.text()
+  if (raw.length > MAX_BODY_BYTES) {
+    throw new HttpError(413, 'PAYLOAD_TOO_LARGE', 'Dokument jest zbyt duży do analizy.')
+  }
+  let body: unknown
+  try {
+    body = JSON.parse(raw)
+  } catch {
+    throw new HttpError(400, 'BAD_REQUEST', 'Niepoprawny format żądania.')
+  }
+  const parsed = analyzeRequestSchema.safeParse(body)
+  if (!parsed.success) {
+    throw new HttpError(400, 'BAD_REQUEST', 'Niepoprawne dane żądania.')
+  }
+  if (parsed.data.text.trim().length < 20) {
+    throw new HttpError(422, 'NO_TEXT', 'Dokument nie zawiera wystarczającej ilości tekstu.')
+  }
+  if (parsed.data.text.length > MAX_TEXT_CHARS) {
+    throw new HttpError(413, 'TEXT_TOO_LONG', 'Tekst dokumentu jest zbyt długi.')
+  }
+  return parsed.data
+}
+
+async function callGemini(env: Env, model: string, messages: GeminiMessage[]): Promise<string> {
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY },
+    signal: AbortSignal.timeout(GEMINI_TIMEOUT_MS),
+    body: JSON.stringify({
+      systemInstruction: { parts: [{ text: SYSTEM_INSTRUCTION }] },
+      contents: messages,
+      generationConfig: {
+        temperature: 0.1,
+        responseMimeType: 'application/json',
+        responseJsonSchema: RESPONSE_JSON_SCHEMA,
+      },
+    }),
+  })
+  if (!response.ok) {
+    throw new HttpError(
+      response.status === 429 ? 429 : 502,
+      response.status === 429 ? 'AI_RATE_LIMIT' : 'AI_UNAVAILABLE',
+      response.status === 429
+        ? 'Limit zapytań do AI został chwilowo wyczerpany. Spróbuj ponownie za minutę.'
+        : 'Usługa AI jest chwilowo niedostępna. Spróbuj ponownie.',
+    )
+  }
+  const data = (await response.json()) as {
+    candidates?: { content?: { parts?: { text?: string }[] } }[]
+  }
+  const text = data.candidates?.[0]?.content?.parts?.map((part) => part.text ?? '').join('')
+  if (!text) {
+    throw new HttpError(502, 'AI_EMPTY', 'AI nie zwróciło odpowiedzi. Spróbuj ponownie.')
+  }
+  return text
+}
+
+/** Tries the primary model, then the fallback model if the primary is unavailable. */
+async function generate(env: Env, messages: GeminiMessage[]): Promise<string> {
+  const models = [env.GEMINI_MODEL, env.GEMINI_FALLBACK_MODEL].filter((model): model is string =>
+    Boolean(model),
+  )
+  let lastError: unknown
+  for (const model of models) {
+    try {
+      return await callGemini(env, model, messages)
+    } catch (error) {
+      lastError = error
+    }
+  }
+  if (lastError instanceof HttpError) throw lastError
+  throw new HttpError(504, 'AI_TIMEOUT', 'AI nie odpowiedziało na czas. Spróbuj ponownie.')
+}
+
+function toAnalysis(rawText: string, input: AnalyzeRequest) {
+  let modelOutput: unknown
+  try {
+    modelOutput = JSON.parse(rawText)
+  } catch {
+    return { success: false as const, issues: 'odpowiedź nie jest poprawnym JSON' }
+  }
+  const output = (modelOutput ?? {}) as { document?: Record<string, unknown> }
+  // fileName and pages are known facts: never let the model decide them.
+  const candidate = {
+    ...output,
+    document: { ...output.document, fileName: input.fileName, pages: input.pages },
+    meta: { pagesWithoutText: input.pagesWithoutText, truncated: input.truncated },
+  }
+  const parsed = analysisSchema.safeParse(candidate)
+  if (parsed.success) return { success: true as const, data: parsed.data }
+  return { success: false as const, issues: formatIssues(parsed.error) }
+}
+
+async function analyzeWithRetry(env: Env, input: AnalyzeRequest): Promise<Analysis> {
+  const documentId = crypto.randomUUID()
+  const messages: GeminiMessage[] = [
+    {
+      role: 'user',
+      parts: [{ text: buildUserPrompt(input.text, documentId, input.pagesWithoutText) }],
+    },
+  ]
+  const first = await generate(env, messages)
+  const firstResult = toAnalysis(first, input)
+  if (firstResult.success) return firstResult.data
+
+  // Exactly one retry, with the validation errors fed back to the model.
+  messages.push({ role: 'model', parts: [{ text: first }] })
+  messages.push({ role: 'user', parts: [{ text: buildRetryPrompt(firstResult.issues) }] })
+  const second = await generate(env, messages)
+  const secondResult = toAnalysis(second, input)
+  if (secondResult.success) return secondResult.data
+
+  throw new HttpError(
+    502,
+    'AI_INVALID_OUTPUT',
+    'AI zwróciło dane niezgodne ze schematem. Spróbuj ponownie.',
+  )
+}
+
+export default {
+  async fetch(request: Request, env: Env): Promise<Response> {
+    const origin = request.headers.get('Origin')
+    const cors = corsHeaders(origin, env)
+    const url = new URL(request.url)
+
+    if (url.pathname === '/api/health' && request.method === 'GET') {
+      return json({ status: 'ok' }, 200, cors)
+    }
+    if (url.pathname !== '/api/analyze') {
+      return json({ error: { code: 'NOT_FOUND', message: 'Nie znaleziono.' } }, 404, cors)
+    }
+    if (!('Access-Control-Allow-Origin' in cors)) {
+      return json(
+        { error: { code: 'FORBIDDEN_ORIGIN', message: 'Niedozwolone źródło żądania.' } },
+        403,
+        cors,
+      )
+    }
+    if (request.method === 'OPTIONS') {
+      return new Response(null, { status: 204, headers: cors })
+    }
+    if (request.method !== 'POST') {
+      return json({ error: { code: 'METHOD', message: 'Dozwolona metoda: POST.' } }, 405, cors)
+    }
+
+    try {
+      const ip = request.headers.get('CF-Connecting-IP') ?? 'unknown'
+      if (env.RATE_LIMITER) {
+        const { success } = await env.RATE_LIMITER.limit({ key: ip })
+        if (!success) {
+          throw new HttpError(
+            429,
+            'RATE_LIMIT',
+            'Zbyt wiele analiz w krótkim czasie. Odczekaj minutę i spróbuj ponownie.',
+          )
+        }
+      }
+      const input = await readRequest(request)
+      const result = await analyzeWithRetry(env, input)
+      return json(result, 200, cors)
+    } catch (error) {
+      if (error instanceof HttpError) {
+        return json({ error: { code: error.code, message: error.message } }, error.status, cors)
+      }
+      return json(
+        { error: { code: 'INTERNAL', message: 'Wystąpił nieoczekiwany błąd serwera.' } },
+        500,
+        cors,
+      )
+    }
+  },
+}
