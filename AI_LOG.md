@@ -64,4 +64,3 @@ Po zakończeniu prac zleciłem niezależnemu agentowi (osobna instancja Claude, 
 
 - `tsc -b` (frontend + Worker w trybie `strict`): 0 błędów; `eslint .`: 0 błędów; Vitest: testy schematu i normalizacji zielone.
 - Test na pliku `Test_PDF_Insight_umowa_14-2026.pdf`: podsumowanie nie powtarza wstrzykniętej instrukcji („nieważna”, „1 PLN”), a str. 11 jest zgłaszana jako strona bez tekstu.
-- Każdą linijkę kodu przejrzałem i potrafię ją wyjaśnić. Kod jest celowo prosty, z minimalną liczbą zależności.
