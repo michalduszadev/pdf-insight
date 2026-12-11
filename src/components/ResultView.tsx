@@ -77,8 +77,10 @@ export function ResultView({ result }: { result: Analysis }) {
         >
           {pagesWithoutText.length > 0 && (
             <p>
-              <strong>Uwaga:</strong> strony {pagesWithoutText.join(', ')} nie mają warstwy
-              tekstowej (prawdopodobnie skany), więc ich treść nie została przeanalizowana.
+              <strong>Uwaga:</strong>{' '}
+              {pagesWithoutText.length === 1
+                ? `strona ${pagesWithoutText.join('')} nie ma warstwy tekstowej (prawdopodobnie skan), więc jej treść nie została przeanalizowana.`
+                : `strony ${pagesWithoutText.join(', ')} nie mają warstwy tekstowej (prawdopodobnie skany), więc ich treść nie została przeanalizowana.`}
             </p>
           )}
           {result.meta?.truncated && (
