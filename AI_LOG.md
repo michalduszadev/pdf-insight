@@ -70,7 +70,7 @@ Nowe funkcje przetestował drugi niezależny agent: OCR w przeglądarce, 7 stron
 | Faza fragmentów mogła zużyć cały budżet czasu, a wtedy łączenie wyników kończyło się timeoutem                  | 12 s budżetu zarezerwowane na łączenie                                                                             |
 | Niepoprawny obraz strony dawał mylące „AI chwilowo niedostępne” i 4 zbędne ponowienia                           | walidacja obrazów (base64, tylko strony bez tekstu), błąd 400 ze szczegółami, błędy 4xx od Gemini nie są ponawiane |
 
-Przy testach poprawek wyszedł też sporadyczny błąd: po dodaniu treści ze skanu model czasem pisał 6 zdań podsumowania. Normalizacja przycina teraz podsumowanie do 5 zdań tym samym licznikiem, którego używa walidacja. Po poprawkach 4 kolejne przebiegi (OCR, 2 i 6 fragmentów) zakończyły się sukcesem w 6–20 s.
+Przy testach poprawek wyszedł też sporadyczny błąd: po dodaniu treści ze skanu model czasem pisał 6 zdań podsumowania. Normalizacja przycina teraz podsumowanie do 5 zdań tym samym licznikiem, którego używa walidacja. Dalsze testy pokazały prawdziwą przyczynę części błędów: licznik zdań nie uznawał „r.”, „sp. z o.o.” ani „S.A.” na końcu zdania za koniec zdania, więc poprawne 3 zdania liczył jako 2. Licznik rozpoznaje teraz takie skróty przed wielką literą jako koniec zdania (test jednostkowy). Po poprawkach 4 kolejne przebiegi (OCR, 2 i 6 fragmentów) zakończyły się sukcesem w 6–20 s.
 
 ## Niezależny audyt drugim agentem AI
 
