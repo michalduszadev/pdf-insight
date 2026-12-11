@@ -95,7 +95,7 @@ async function readRequest(request: Request): Promise<AnalyzeRequest> {
   }
   const parsed = analyzeRequestSchema.safeParse(body)
   if (!parsed.success) {
-    throw new HttpError(400, 'BAD_REQUEST', 'Niepoprawne dane żądania.')
+    throw new HttpError(400, 'BAD_REQUEST', 'Niepoprawne dane żądania.', formatIssues(parsed.error))
   }
   if (parsed.data.text.trim().length < 20) {
     throw new HttpError(422, 'NO_TEXT', 'Dokument nie zawiera wystarczającej ilości tekstu.')
@@ -139,6 +139,15 @@ async function callGemini(
       },
     }),
   })
+  if (!response.ok && response.status !== 429 && response.status < 500) {
+    // A 4xx from Gemini means our request was invalid: retrying or falling back will not help.
+    throw new HttpError(
+      502,
+      'AI_REJECTED',
+      'AI odrzuciło zapytanie (np. nieczytelny obraz strony). Spróbuj innego pliku.',
+      `${model}: HTTP ${response.status}`,
+    )
+  }
   if (!response.ok) {
     throw new HttpError(
       response.status === 429 ? 429 : 502,
@@ -190,6 +199,7 @@ async function generate(env: Env, messages: GeminiMessage[], deadline: number): 
     try {
       return await callWithTransientRetry(env, model, messages, deadline)
     } catch (error) {
+      if (error instanceof HttpError && error.code === 'AI_REJECTED') throw error
       lastError = error
     }
   }
@@ -250,6 +260,29 @@ async function analyzeWithRetry(
   )
 }
 
+/** Fragments analysed at the same time (F-08). */
+const MAP_CONCURRENCY = 3
+/** Time kept for the final merge call (F-08). */
+const MERGE_RESERVE_MS = 12_000
+
+/** Like Promise.all over items, but runs at most `limit` tasks at the same time. */
+async function mapWithConcurrency<T, R>(
+  items: T[],
+  limit: number,
+  task: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  const results = new Array<R>(items.length)
+  let next = 0
+  const runners = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (next < items.length) {
+      const index = next++
+      results[index] = await task(items[index] as T, index)
+    }
+  })
+  await Promise.all(runners)
+  return results
+}
+
 /** F-10: scanned pages go to the multimodal model as images, each labelled with its page number. */
 function imageParts(input: AnalyzeRequest): GeminiPart[] {
   return input.pageImages.flatMap((image): GeminiPart[] => [
@@ -274,21 +307,22 @@ async function analyzeDocument(env: Env, input: AnalyzeRequest): Promise<Analysi
     return analyzeWithRetry(env, input, [{ text: prompt }, ...imageParts(input)], deadline, 1)
   }
 
-  // F-08 map step: fragments are analysed in parallel; scan images go with the first fragment.
-  const partials = await Promise.all(
-    chunks.map((chunk, index) => {
-      const first = index === 0
-      const prompt = buildUserPrompt({
-        text: chunk,
-        documentId,
-        pagesWithoutText: first ? input.pagesWithoutText : [],
-        ocrPages: first ? ocrPages : [],
-        fragment: { index: index + 1, total: chunks.length },
-      })
-      const parts: GeminiPart[] = [{ text: prompt }, ...(first ? imageParts(input) : [])]
-      return analyzeWithRetry(env, input, parts, deadline, chunks.length)
-    }),
-  )
+  // F-08 map step: fragments are analysed in parallel (max MAP_CONCURRENCY at once, so one
+  // request does not flood the Gemini rate limit); scan images go with the first fragment.
+  // The map step stops MERGE_RESERVE_MS before the deadline so the merge call always has time.
+  const mapDeadline = deadline - MERGE_RESERVE_MS
+  const partials = await mapWithConcurrency(chunks, MAP_CONCURRENCY, (chunk, index) => {
+    const first = index === 0
+    const prompt = buildUserPrompt({
+      text: chunk,
+      documentId,
+      pagesWithoutText: first ? input.pagesWithoutText : [],
+      ocrPages: first ? ocrPages : [],
+      fragment: { index: index + 1, total: chunks.length },
+    })
+    const parts: GeminiPart[] = [{ text: prompt }, ...(first ? imageParts(input) : [])]
+    return analyzeWithRetry(env, input, parts, mapDeadline, chunks.length)
+  })
 
   // F-08 reduce step: one more call merges the fragment results into one analysis.
   const merged = JSON.stringify(partials.map((partial) => ({ ...partial, meta: undefined })))

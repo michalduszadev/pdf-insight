@@ -82,24 +82,39 @@ export const analysisSchema = z.object({
 export type Analysis = z.infer<typeof analysisSchema>
 
 /** Request sent from the browser to the Worker. */
-export const analyzeRequestSchema = z.object({
-  fileName: z.string().min(1).max(255),
-  pages: z.number().int().positive().max(2000),
-  text: z.string().min(1),
-  pagesWithoutText: z.array(z.number().int().positive()).max(2000),
-  truncated: z.boolean(),
-  // F-10: JPEG images (base64) of scanned pages, read by the model instead of OCR libraries.
-  pageImages: z
-    .array(
-      z.object({
-        page: z.number().int().positive(),
-        mimeType: z.literal('image/jpeg'),
-        data: z.string().min(1).max(1_400_000),
-      }),
-    )
-    .max(5)
-    .default([]),
-})
+export const analyzeRequestSchema = z
+  .object({
+    fileName: z.string().min(1).max(255),
+    pages: z.number().int().positive().max(2000),
+    text: z.string().min(1),
+    pagesWithoutText: z.array(z.number().int().positive()).max(2000),
+    truncated: z.boolean(),
+    // F-10: JPEG images (base64) of scanned pages, read by the model instead of OCR libraries.
+    pageImages: z
+      .array(
+        z.object({
+          page: z.number().int().positive(),
+          mimeType: z.literal('image/jpeg'),
+          data: z
+            .string()
+            .min(1)
+            .max(1_400_000)
+            .regex(/^[A-Za-z0-9+/]+={0,2}$/, 'data musi być w base64'),
+        }),
+      )
+      .max(5, 'maks. 5 obrazów stron')
+      .default([]),
+  })
+  .refine(
+    (request) =>
+      request.pageImages.every(
+        (image) => image.page <= request.pages && request.pagesWithoutText.includes(image.page),
+      ),
+    {
+      message: 'obraz może dotyczyć tylko strony bez tekstu z tego dokumentu',
+      path: ['pageImages'],
+    },
+  )
 
 export type AnalyzeRequest = z.infer<typeof analyzeRequestSchema>
 
