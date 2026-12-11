@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { AnalyzeError, analyzeDocument } from './api/analyze'
 import { Dropzone } from './components/Dropzone'
 import { History } from './components/History'
@@ -85,6 +85,12 @@ export default function App() {
 
   const reset = () => setState({ status: 'idle' })
 
+  // Move keyboard / screen-reader focus to the new content when the result is shown.
+  const resultHeadingRef = useRef<HTMLHeadingElement>(null)
+  useEffect(() => {
+    if (state.status === 'done') resultHeadingRef.current?.focus()
+  }, [state])
+
   return (
     <div className="min-h-screen">
       <header className="border-b border-slate-200 bg-white">
@@ -137,7 +143,13 @@ export default function App() {
         {state.status === 'done' && (
           <div className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <h1 className="text-2xl font-bold text-slate-900">Wynik analizy</h1>
+              <h1
+                ref={resultHeadingRef}
+                tabIndex={-1}
+                className="text-2xl font-bold text-slate-900 focus:outline-none"
+              >
+                Wynik analizy
+              </h1>
               <button type="button" onClick={reset} className="btn-secondary">
                 Analizuj kolejny plik
               </button>
