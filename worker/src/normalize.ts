@@ -3,10 +3,26 @@
  *
  * It only removes or reformats data (never invents any), so a single over-long list or one
  * malformed date does not throw away an otherwise correct analysis and cost a slow retry.
- * Anything that cannot be fixed safely (e.g. summary length, missing fields) is left for Zod.
+ * A summary that is too long is cut to its first 5 sentences; a too-short summary or missing
+ * fields cannot be fixed safely and are left for Zod.
  */
 
+import { countSentences } from '../../src/lib/schema'
+
 export const LIMITS = { keyPoints: 7, amounts: 25, dates: 25, keywords: 10 } as const
+const MAX_SUMMARY_SENTENCES = 5
+
+/** Keeps the first 5 sentences, counted with the same heuristic as the schema validation. */
+export function limitSentences(text: string, max = MAX_SUMMARY_SENTENCES): string {
+  if (countSentences(text) <= max) return text
+  let result = ''
+  for (const piece of text.split(/(?<=[.!?…])\s+/)) {
+    const candidate = result ? `${result} ${piece}` : piece
+    if (countSentences(candidate) > max) break
+    result = candidate
+  }
+  return result || text
+}
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
 const CURRENCY_ALIASES: Record<string, string> = { ZŁ: 'PLN', ZL: 'PLN', '€': 'EUR', $: 'USD' }
@@ -56,7 +72,7 @@ export function normalizeModelOutput(raw: unknown): unknown {
     output.document = document
   }
 
-  if (typeof output.summary === 'string') output.summary = output.summary.trim()
+  if (typeof output.summary === 'string') output.summary = limitSentences(output.summary.trim())
   output.keyPoints = uniqueStrings(output.keyPoints, LIMITS.keyPoints)
   output.keywords = uniqueStrings(output.keywords, LIMITS.keywords)
 

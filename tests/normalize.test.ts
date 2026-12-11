@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { LIMITS, normalizeModelOutput } from '../worker/src/normalize'
+import { limitSentences, LIMITS, normalizeModelOutput } from '../worker/src/normalize'
+import { countSentences } from '../src/lib/schema'
 
 type Output = {
   document: { language: string; date: string | null; title: string | null }
@@ -50,5 +51,19 @@ describe('normalizeModelOutput', () => {
 
   it('leaves non-object input untouched for Zod to reject', () => {
     expect(normalizeModelOutput('not json object')).toBe('not json object')
+  })
+})
+
+describe('limitSentences', () => {
+  it('cuts a 6-sentence summary to 5 sentences and keeps abbreviations intact', () => {
+    const text =
+      'Umowę na 1.500 zł zawarła ABC sp. z o.o. z Gdańska. Zdanie drugie. Zdanie trzecie. Zdanie czwarte. Zdanie piąte. Zdanie szóste.'
+    const result = limitSentences(text)
+    expect(countSentences(result)).toBe(5)
+    expect(result.endsWith('Zdanie piąte.')).toBe(true)
+  })
+
+  it('leaves a valid summary unchanged', () => {
+    expect(limitSentences('Jedno. Dwa. Trzy.')).toBe('Jedno. Dwa. Trzy.')
   })
 })
