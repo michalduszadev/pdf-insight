@@ -33,15 +33,16 @@ tests/          testy jednostkowe schematu (Vitest)
 
 ### Kluczowe decyzje
 
-| Decyzja                                                                        | Uzasadnienie                                                                                         |
-| ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------- |
-| **Cloudflare Workers** jako backend                                            | darmowy plan, brak cold startu (wynik w < 30 s), sekrety, wbudowany rate limiting, działa bez opieki |
-| **Gemini Flash** (`GEMINI_MODEL`, z modelem zapasowym `GEMINI_FALLBACK_MODEL`) | darmowy limit API, natywny tryb JSON z `responseJsonSchema`, dobra jakość dla języka polskiego       |
-| **Ekstrakcja tekstu w przeglądarce**                                           | do API trafia tylko tekst, a nie plik: mniejszy payload i mniej danych poza urządzeniem              |
-| **Jeden schemat Zod** dla frontu i Workera                                     | jedno źródło prawdy; walidacja na serwerze (z retry) i ponownie na kliencie przed renderem           |
-| **`fileName` i `pages` ustawia kod, nie model**                                | to fakty znane bez AI, więc nie ma miejsca na halucynację                                            |
-| **Brak routera**                                                               | jeden widok, więc nie ma problemu 404 na GitHub Pages                                                |
-| `pdf.js` ładowany dynamicznie                                                  | ok. 1,7 MB pobiera się dopiero po wybraniu pliku; start strony jest szybki                           |
+| Decyzja                                                                                                                   | Uzasadnienie                                                                                                                                                                                        |
+| ------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Cloudflare Workers** jako backend                                                                                       | darmowy plan, brak cold startu (wynik w < 30 s), sekrety, wbudowany rate limiting, działa bez opieki                                                                                                |
+| **Gemini 3.5 Flash-Lite** (`GEMINI_MODEL`), zapasowo **Gemini 3.8 Flash** (`GEMINI_FALLBACK_MODEL`), `thinkingLevel: low` | darmowy limit API, natywny tryb JSON z `responseJsonSchema`; Flash-Lite odpowiada dla 12-stronicowej umowy w ok. 4–5 s (3.8 Flash: 20–38 s, za blisko limitu 30 s z DoD) przy porównywalnej jakości |
+| **Ekstrakcja tekstu w przeglądarce**                                                                                      | do API trafia tylko tekst, a nie plik: mniejszy payload i mniej danych poza urządzeniem                                                                                                             |
+| **Jeden schemat Zod** dla frontu i Workera                                                                                | jedno źródło prawdy; walidacja na serwerze (z retry) i ponownie na kliencie przed renderem                                                                                                          |
+| **`fileName` i `pages` ustawia kod, nie model**                                                                           | to fakty znane bez AI, więc nie ma miejsca na halucynację                                                                                                                                           |
+| **Normalizacja przed walidacją** (`worker/src/normalize.ts`)                                                              | deterministycznie przycina listy, usuwa duplikaty, poprawia kody walut i odrzuca nieprawidłowe daty. Niczego nie dopisuje, a jeden zły element nie wywołuje wolnego retry                           |
+| **Brak routera**                                                                                                          | jeden widok, więc nie ma problemu 404 na GitHub Pages                                                                                                                                               |
+| `pdf.js` ładowany dynamicznie                                                                                             | ok. 1,7 MB pobiera się dopiero po wybraniu pliku; start strony jest szybki                                                                                                                          |
 
 ### Bezpieczeństwo
 
