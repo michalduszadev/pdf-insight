@@ -66,6 +66,10 @@
 | Pierwsza wersja ponawiania przy błędzie 5xx **ponawiała też po timeoucie** (kolejne 25 s czekania)           | Claude przy przeglądzie logiki przed deployem                                                                                  | osobna funkcja `callWithTransientRetry`: ponowienie tylko przy natychmiastowym 5xx                                           |
 | Walidacja odrzucała cały wynik przez **jeden zły element** (np. datę) i kosztowała wolny retry               | odpowiedzi `AI_INVALID_OUTPUT` w testach na żywym API                                                                          | deterministyczna normalizacja przed Zod + test jednostkowy (`tests/normalize.test.ts`)                                       |
 
+## F-08 i F-10 po audycie
+
+Po audycie poprosiłem o dodanie opcjonalnych funkcji F-08 (długie dokumenty) i F-10 (OCR), z możliwością powrotu do stabilnej wersji, gdyby coś nie działało. Claude Code przed zmianami oznaczył stabilną wersję tagiem `v1.0-stable` i zapisał ID działającej wersji Workera (`wrangler rollback`). Decyzje: OCR przez model multimodalny (obrazy stron z `pdf.js`) zamiast `tesseract.js`, długie dokumenty metodą map-reduce. Weryfikacja na żywym API i demo: aneks ze skanu (13 100 PLN, 135 użytkowników) trafia do wyniku w ok. 5 s, a 60-stronicowy dokument jest analizowany w 2 częściach w ok. 12 s. Pierwszy przebieg OCR skończył się timeoutem Gemini (25 s), kolejne trwały ok. 5 s; opisane w README jako ograniczenie.
+
 ## Niezależny audyt drugim agentem AI
 
 Po zakończeniu prac zleciłem niezależnemu agentowi (osobna instancja Claude, bez dostępu do wniosków głównej sesji) audyt aplikacji względem całego briefu: testy na żywym demo (Playwright, viewport 360 px, klawiatura, błędne pliki, plik > 10 MB, blokada sieci i ponowienie), testy API (`curl`: CORS, limity, rate limit) oraz skan sekretów. Wyniki agenta Claude Code porównał z audytem z głównej sesji, a ja przejrzałem zestawienie. Wszystkie MUST były spełnione, ale agent znalazł problemy, których główna sesja nie wyłapała (poprawki wprowadził Claude Code):
