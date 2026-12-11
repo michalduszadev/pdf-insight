@@ -102,4 +102,13 @@ describe('countSentences', () => {
   it('counts regular sentences', () => {
     expect(countSentences('Pierwsze zdanie. Drugie zdanie! Trzecie?')).toBe(3)
   })
+
+  it('counts a sentence that ends with an abbreviation', () => {
+    expect(
+      countSentences(
+        'Umowę zawarto 12.03.2026 r. Stronami są Nordwave sp. z o.o. Wykonawcą jest Kwadrat S.A. Abonament wynosi 13 100 zł.',
+      ),
+    ).toBe(4)
+    expect(countSentences('Np. Nordwave podpisała umowę z firmą ABC sp. z o.o. w Gdańsku.')).toBe(1)
+  })
 })

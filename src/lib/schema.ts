@@ -20,10 +20,21 @@ const isoDate = z
 const ABBREVIATIONS =
   /\b(sp\. z o\.o|z o\.o|S\.A|sp\. j|sp\. k|m\.in|np|tj|tzn|ok|ul|nr|r|zł|godz|pkt|ust|art|poz|zał|tys|mln|mld|wg|ww|jw|prof|dr|inż|mgr|św|al|pl|e\.g|i\.e|etc|vs|Inc|Ltd|Co|No)\./gi
 
+// Abbreviations that may also END a sentence, e.g. "…zawarta 12.03.2026 r. Wykonawca…".
+// Followed by a capital letter (or the end of the text), their last dot is a sentence end.
+const SENTENCE_FINAL_ABBREVIATIONS =
+  /\b(sp\. z o\.o|z o\.o|S\.A|sp\. j|sp\. k|r|zł|tys|mln|mld|etc|Inc|Ltd)\.(?=\s+[A-ZĄĆĘŁŃÓŚŹŻ„"]|\s*$)/g
+const KEPT_DOT = '\u0000'
+
 /** Counts sentences, ignoring common abbreviations and decimal numbers. */
 export function countSentences(text: string): number {
   const normalized = text
+    .replace(
+      SENTENCE_FINAL_ABBREVIATIONS,
+      (match) => `${match.slice(0, -1).replace(/\./g, '')}${KEPT_DOT}`,
+    )
     .replace(ABBREVIATIONS, (match) => match.replace(/\./g, ''))
+    .replaceAll(KEPT_DOT, '.')
     .replace(/(\d)\.(\d)/g, '$1$2')
     .trim()
   if (!normalized) return 0
@@ -75,6 +86,8 @@ export const analysisSchema = z.object({
       ocrPages: z.array(z.number().int().positive()).optional(),
       // F-08: number of fragments a long document was split into (1 = no split).
       chunks: z.number().int().positive().optional(),
+      // Last page included in the analysis when a very long text was truncated.
+      analyzedUpToPage: z.number().int().positive().optional(),
     })
     .optional(),
 })
