@@ -48,7 +48,7 @@ tests/          testy jednostkowe schematu (Vitest)
 
 - **Klucz API wyłącznie w sekretach Workera** (`wrangler secret put`). Nie ma go w kodzie frontendu ani w historii Git. `.env*` i `.dev.vars` są w `.gitignore`; w repo są tylko pliki `*.example`.
 - **CORS** dopuszcza wyłącznie `https://michalduszadev.github.io` (lista w `ALLOWED_ORIGINS`). Żądania z innych źródeł dostają 403.
-- **Limity:** 10 analiz/min na IP (Cloudflare Rate Limiting), maks. 10 MB pliku (front), maks. ok. 800 KB body i 250 tys. znaków tekstu (Worker), timeout wywołania AI.
+- **Limity:** 10 analiz/min na IP (Cloudflare Rate Limiting), maks. 10 MB pliku (front), maks. ok. 800 KB body i 250 tys. znaków tekstu (Worker). Budżet czasu całego żądania to 45 s (pojedyncze wywołanie AI maks. 20 s), więc ponowienia i model zapasowy nigdy nie przekraczają 60-sekundowego timeoutu przeglądarki.
 - **Prompt injection:** polecenia są tylko w instrukcji systemowej, a tekst PDF jest w ogranicznikach z losowym ID i opisany jako niezaufane dane. Wynik jest ograniczony schematem JSON i walidowany. Plik testowy zawiera ukryty (biały, 5 pt) tekst z poleceniem dla AI; aplikacja go ignoruje.
 - **Brak wstrzykiwania surowego HTML.** Wszystko jest renderowane przez JSX, więc React escapuje treść.
 - Użytkownik jest informowany, że **tekst pliku trafia do zewnętrznego API AI**.
@@ -90,7 +90,7 @@ Skrypty: `npm run lint`, `npm run format:check`, `npm test`, `npm run build` (za
 - **Brak OCR.** Strony bez warstwy tekstowej (skany) są pomijane, a aplikacja pokazuje o tym ostrzeżenie. W pliku testowym dotyczy to str. 11 (Aneks nr 1), więc zmiany z aneksu (abonament 13 100 PLN od 1.04.2027, 135 użytkowników) nie trafiają do wyniku. Dokument składający się wyłącznie ze skanów jest odrzucany z komunikatem.
 - **Bardzo długie dokumenty** (> 240 tys. znaków) są przycinane, a użytkownik dostaje o tym informację. Dzielenie na fragmenty i łączenie wyników (F-08) nie jest zaimplementowane.
 - **Darmowy limit Gemini** może się wyczerpać przy dużym ruchu. Użytkownik dostaje wtedy komunikat 429 z prośbą o ponowienie, a Worker próbuje modelu zapasowego.
-- Sprawdzenie `Origin` chroni przed użyciem API z innych stron w przeglądarce, ale nie przed bezpośrednimi wywołaniami (np. `curl`). Przed nadużyciem chroni rate limit na IP.
+- Sprawdzenie `Origin` chroni przed użyciem API z innych stron w przeglądarce, ale nie przed bezpośrednimi wywołaniami (np. `curl`). Przed nadużyciem chroni rate limit na IP, który w Cloudflare jest liczony per lokalizacja i ostatecznie spójny, więc działa przybliżenie (w teście pierwsze 429 pojawiło się po ok. 40 szybkich żądaniach). Pełną ochronę dałoby uwierzytelnianie lub Turnstile, co wykracza poza zakres zadania.
 - Liczba zdań podsumowania jest liczona heurystycznie (z obsługą typowych skrótów, np. „sp. z o.o.”, „r.”, „S.A.”).
 - Wyniki generuje AI i mogą zawierać błędy. Interfejs o tym informuje.
 
