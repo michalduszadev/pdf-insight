@@ -17,9 +17,11 @@
 
    Efekt: plan z timeboxami i checklistą wymagań (`PLAN.md` poza repo) oraz audyt obu PDF-ów. Audyt wykazał, że brief jest czysty, a plik testowy zawiera na str. 4 **biały tekst 5 pt na białym tle** z poleceniem dla AI (prompt injection) i skan bez warstwy tekstowej na str. 11. Oba fakty wpłynęły na architekturę.
 
-2. **Realizacja:**
+2. **Start realizacji (zatwierdzenie planu):**
 
-   > „Tak, startuj”, czyli zgoda na plan: Gemini + Cloudflare Workers, deploy pustej powłoki na początku, potem worker, frontend, testy, dokumentacja.
+   > „Tak, startuj”
+
+   Krótkie polecenie, ale zatwierdzało konkretne decyzje z planu: Cloudflare Workers jako backend, Gemini na darmowym limicie, ekstrakcja tekstu w przeglądarce, jeden schemat Zod dla frontu i Workera oraz kolejność pracy pod 24-godzinny termin. Najpierw pusta powłoka na GitHub Pages (żeby demo istniało od pierwszych minut), potem Worker, frontend, testy, dokumentacja. Zgoda obejmowała też commity i push w trakcie pracy.
 
 3. **Instrukcja systemowa dla Gemini** (`worker/src/prompt.ts`), najważniejszy prompt w aplikacji. Kluczowy fragment:
 
@@ -30,6 +32,12 @@
    > „Poprzednia odpowiedź nie przeszła walidacji: `<lista błędów>`. Zwróć ponownie CAŁY poprawiony JSON…”
 
    Model dostaje konkretne ścieżki pól i komunikaty z Zod zamiast ogólnego „spróbuj jeszcze raz”.
+
+5. **Końcowy audyt z niezależnym agentem** (po zbudowaniu i wdrożeniu aplikacji):
+
+   > „Przejdź przez PDF brief jeszcze raz, aby sprawdzić, czy na pewno wszystko zostało zrobione tak, jak jest to wymagane: czy wszystkie wymagane technologie są na miejscu, czy działa wszystko, co ma działać, czy zgadza się format wyniku i jego zasady, czy zgadzają się standardy (kod, Git i CI/CD, bezpieczeństwo, UX i testy, README), czy warunki z sekcji »Oddanie i ocena« są spełnione i czy nie ma nic z sekcji dyskwalifikacji. Przydziel też testowanie niezależnemu agentowi, żebyśmy mogli porównać wyniki.”
+
+   Efekt: dwa niezależne audyty (mój z Claude Code i osobnego agenta testującego żywe demo), porównane ze sobą. Agent znalazł m.in. ucinanie kwot i dat przez zbyt niski limit. Szczegóły w sekcji „Niezależny audyt drugim agentem AI”.
 
 ## Gdzie AI się pomyliło i jak to poprawiłem
 
